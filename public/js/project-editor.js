@@ -36,17 +36,81 @@
   // -------------------- Helpers -------------------- //
 
   // Same logic as utils/vimeo.js
+  const MAX_VIMEO_URL_LENGTH = 2048;
+  const VIMEO_HOSTS = new Set(['vimeo.com', 'www.vimeo.com', 'player.vimeo.com']);
+
+  function isDigits(value) {
+    if (!value) return false;
+    for (const char of value) {
+      if (char < '0' || char > '9') return false;
+    }
+    return true;
+  }
+
+  function isAlphaNumeric(value) {
+    if (!value) return false;
+    for (const char of value) {
+      const lower = char.toLowerCase();
+      if (!((char >= '0' && char <= '9') || (lower >= 'a' && lower <= 'z'))) return false;
+    }
+    return true;
+  }
+
+  function parseVimeoUrl(input) {
+    if (typeof input !== 'string') return null;
+
+    const value = input.trim();
+    if (!value || value.length > MAX_VIMEO_URL_LENGTH) return null;
+
+    const candidate = value.startsWith('//')
+      ? `https:${value}`
+      : value.includes('://') ? value : `https://${value}`;
+
+    let parsed;
+    try {
+      parsed = new URL(candidate);
+    } catch {
+      return null;
+    }
+
+    const hostname = parsed.hostname.toLowerCase();
+    if (!['http:', 'https:'].includes(parsed.protocol) || !VIMEO_HOSTS.has(hostname)) return null;
+
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (hostname === 'player.vimeo.com') {
+      if (segments[0] !== 'video' || !isDigits(segments[1])) return null;
+      return { id: segments[1], hash: null, isPlayerUrl: true };
+    }
+
+    let idIndex = -1;
+    for (let index = segments.length - 1; index >= 0; index--) {
+      if (isDigits(segments[index])) {
+        idIndex = index;
+        break;
+      }
+    }
+    if (idIndex === -1) return null;
+
+    const possibleHash = segments[idIndex + 1];
+    return {
+      id: segments[idIndex],
+      hash: isAlphaNumeric(possibleHash) ? possibleHash : null,
+      isPlayerUrl: false,
+    };
+  }
+
   function toVimeoEmbed(url) {
-    const value = (url || '').trim();
-    if (!value || value.includes('player.vimeo.com/video/')) return value;
-    const match = value.match(/vimeo\.com\/(?:.*\/)?(\d+)(?:\/([a-z0-9]+))?/i);
-    if (!match) return value;
-    return `https://player.vimeo.com/video/${match[1]}${match[2] ? `?h=${match[2]}` : ''}`;
+    const value = typeof url === 'string' ? url.trim() : '';
+    if (!value || value.length > MAX_VIMEO_URL_LENGTH) return value;
+
+    const parsed = parseVimeoUrl(value);
+    if (!parsed || parsed.isPlayerUrl) return value;
+
+    return `https://player.vimeo.com/video/${parsed.id}${parsed.hash ? `?h=${parsed.hash}` : ''}`;
   }
 
   function vimeoId(url) {
-    const match = (url || '').match(/vimeo\.com\/(?:.*\/)?(\d+)/i);
-    return match ? match[1] : null;
+    return parseVimeoUrl(url)?.id ?? null;
   }
 
   const isImage = (url) => url.endsWith('.jpg');
