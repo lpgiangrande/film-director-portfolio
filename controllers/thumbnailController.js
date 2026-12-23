@@ -3,6 +3,10 @@ import Thumbnail from '../models/Thumbnails.js';
 import Project from '../models/Project.js';
 import { deleteUnusedFiles, thumbnailFiles, projectFiles, flashS3Result } from '../utils/s3Cleanup.js';
 
+const MAX_TITLE_LENGTH = 200;
+const MAX_MEDIA_URL_LENGTH = 2048;
+const THUMBNAIL_CATEGORIES = new Set(['animation', 'liveaction']);
+
 /**
  * addThumbnail 
  */
@@ -64,14 +68,42 @@ export const handleThumbnailUpdate = async (req, res) => {
       return res.status(400).send('Invalid ID');
     }
 
+    const {
+      title_thumbnail: title,
+      category,
+      img_thumbnail: imgSrc,
+      vid_thumbnail: videoSrc,
+    } = req.body ?? {};
+
+    const values = [title, category, imgSrc, videoSrc];
+    if (!values.every(value => typeof value === 'string')) {
+      return res.status(400).send('Invalid thumbnail data');
+    }
+
+    const [normalizedTitle, normalizedCategory, normalizedImgSrc, normalizedVideoSrc] =
+      values.map(value => value.trim());
+
+    if (
+      !normalizedTitle || normalizedTitle.length > MAX_TITLE_LENGTH ||
+      !THUMBNAIL_CATEGORIES.has(normalizedCategory) ||
+      !normalizedImgSrc || normalizedImgSrc.length > MAX_MEDIA_URL_LENGTH ||
+      !normalizedVideoSrc || normalizedVideoSrc.length > MAX_MEDIA_URL_LENGTH
+    ) {
+      return res.status(400).send('Invalid thumbnail data');
+    }
+
     const updateData = {
-      title: req.body.title_thumbnail,
-      category: req.body.category,
-      imgSrc: req.body.img_thumbnail,
-      videoSrc: req.body.vid_thumbnail
+      title: normalizedTitle,
+      category: normalizedCategory,
+      imgSrc: normalizedImgSrc,
+      videoSrc: normalizedVideoSrc,
     };
 
-    const result = await Thumbnail.updateOne({ _id: id }, updateData).exec();
+    const result = await Thumbnail.updateOne(
+      { _id: id },
+      { $set: updateData },
+      { runValidators: true }
+    ).exec();
 
     if (result.modifiedCount === 0) {
       return res.status(404).send('Thumbnail not found or no changes detected');
