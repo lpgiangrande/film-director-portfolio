@@ -2,11 +2,21 @@
  * Admin Panel Routes
  */
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import * as backofficeController from '../controllers/backoffice_controller.js';
 import { ensureAuthenticated } from '../config/auth.js';
 import { presign } from '../controllers/uploadController.js';
 
 const router = Router();
+const adminLimiter = rateLimit({
+	windowMs: 15 * 60 * 1000,
+	max: 100,
+	standardHeaders: true,
+	legacyHeaders: false,
+	message: 'Too many admin requests from this IP, please try again later',
+});
+
+router.use(adminLimiter);
 
 // -------------------- General Admin Routes -------------------- //
 router.get('/list', ensureAuthenticated, backofficeController.list);
